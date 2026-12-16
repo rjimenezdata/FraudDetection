@@ -4,14 +4,194 @@ author: "Ruben Jimenez"
 format: html
 ---
 
-## Introduction
+## Importing and inspecting the data
 
-Insurance companies must make decisions about claims with limited time and resources. Identifying potentially fraudulent claims is one part of that process, but reviewing a claim also involves tradeoffs: overlooking fraud can lead to unnecessary payments, while flagging a legitimate claim can create additional work for the insurer and delays for the policyholder. Data analysis offers a way to examine patterns in past claims and assess how those patterns might help inform the review process.
+Analysis begins with package loading. Tidyverse includes a wide variety of quality-of-life packages including but not limited to dplyr for tidy data manipulation and forcats for handling categorical variables. Arrow is preferred for large data sets, as it allows for parallelization of data loading. In this case there are only 1000 rows so performance should not see a massive improvement.
 
-My interest in this project comes from my background in statistics and my interest in applying quantitative methods to insurance problems. Through my graduate studies in statistics, I developed an appreciation for using data to investigate relationships, evaluate uncertainty, and communicate findings. This project gives me an opportunity to apply those skills to a practical insurance question while exploring how statistical analysis and predictive modeling can support decisions.
+```{r}
+#| label: load-packages
+#| message: false
+#| warning: false
 
-This analysis uses the *insurance_claims* dataset published by Abdelrahim Aqqad on Mendeley Data. The dataset contains 1,000 claim records, with variables describing policyholders, insurance policies, incidents, vehicles, and claim amounts. Each record also includes a binary `fraud_reported` variable indicating whether the claim was labeled fraudulent. The dataset contains claims rather than a complete inventory of policies, so this analysis focuses on patterns **among reported claims** and cannot estimate fraud rates per policy or policy-year. [Mendeley Data](https://data.mendeley.com/datasets/992mh7dk9y/2?utm_source=chatgpt.com)
+library(tidyverse)
+library(tidymodels)
+library(arrow)
+library(here)
+```
 
-The project has two objectives. First, it explores how claim and policyholder characteristics differ between claims with and without a fraud label. Second, it evaluates whether those characteristics can be used to predict fraud labels for claims not used to develop the model. The goal is to consider how a model might help prioritize claims for further review, while recognizing that an association or prediction alone does not establish that a claim is fraudulent.
+```{r}
+#| label: import-data
 
-**Data source:** Aqqad, Abdelrahim. (2023). *insurance_claims* (Version 2). Mendeley Data. [https://doi.org/10.17632/992mh7dk9y.2](https://doi.org/10.17632/992mh7dk9y.2). Licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Mendeley Data](https://data.mendeley.com/datasets/992mh7dk9y/2?utm_source=chatgpt.com)
+claims_raw <- arrow::read_csv_arrow(
+  file = here::here("insurance_claims.csv"),
+  na = c("", "?"),
+  read_options = arrow::csv_read_options(use_threads = TRUE)
+)
+
+# Review the imported data before making changes
+glimpse(claims_raw)
+```
+
+```{r}
+#| label: clean-column-names
+
+claims <- claims_raw |>
+  # Remove the empty column using its original name
+  select(-`_c39`) |>
+  # Replace punctuation in variable names with underscores
+  rename_with(~ str_replace_all(.x, "[^[:alnum:]_]+", "_")) |>
+  # Correct the existing spelling of deductible
+  rename(policy_deductible = policy_deductable)
+
+glimpse(claims)
+```
+
+```{r}
+#| label: inspect-dimensions
+
+# Number of claims and variables
+tibble(
+  claims = nrow(claims),
+  variables = ncol(claims)
+)
+```
+
+```{r}
+#| label: inspect-missing-values
+
+# Count missing observations in each variable
+missing_summary <- claims |>
+  summarise(across(everything(), ~ sum(is.na(.x)))) |>
+  pivot_longer(
+    cols = everything(),
+    names_to = "variable",
+    values_to = "missing_count"
+  ) |>
+  mutate(missing_percent = 100 * missing_count / nrow(claims)) |>
+  arrange(desc(missing_count))
+
+missing_summary
+```
+
+```{r}
+#| label: inspect-outcome
+
+# Distribution of the fraud indicator, including any missing values
+claims |>
+  count(fraud_reported, name = "claim_count") |>
+  mutate(percent = 100 * claim_count / sum(claim_count))
+```
+
+```{r}
+#| label: inspect-numeric-variables
+
+# Basic summaries of all numeric variables
+claims |>
+  select(where(is.numeric)) |>
+  summary()
+```
+
+## Variable types and missing values
+
+```{r}
+#| label: inspect-variable-types
+
+# Summarize the type and number of distinct values for each variable
+variable_types <- tibble(
+  variable = names(claims),
+  type = map_chr(claims, ~ paste(class(.x), collapse = ", ")),
+  distinct_values = map_int(claims, ~ n_distinct(.x, na.rm = TRUE)),
+  missing_values = map_int(claims, ~ sum(is.na(.x)))
+)
+
+variable_types
+```
+
+```{r}
+#| label: format-variable-types
+
+claims <- claims |>
+  mutate(
+    # Convert dates if they were imported as character values.
+    # as.Date() also works if Arrow already imported them as dates.
+    policy_bind_date = as.Date(policy_bind_date),
+    incident_date = as.Date(incident_date),
+
+    # Explicitly define the two outcome levels.
+    # "Y" is first so tidymodels treats fraud as the event by default.
+    fraud_reported = factor(fraud_reported, levels = c("Y", "N")),
+
+    # Preserve missing values while recording where they occur.
+    collision_type_missing = is.na(collision_type),
+    property_damage_missing = is.na(property_damage),
+    police_report_available_missing = is.na(police_report_available)
+  )
+
+glimpse(claims)
+```
+
+```{r}
+#| label: check-outcome-and-dates
+
+# Check the outcome after conversion
+claims |>
+  count(fraud_reported, name = "claim_count")
+
+# Check for missing dates
+claims |>
+  summarise(
+    missing_policy_bind_date = sum(is.na(policy_bind_date)),
+    missing_incident_date = sum(is.na(incident_date))
+  )
+```
+
+```{r}
+#| label: examine-missingness
+
+# Show the number and percentage of missing values by variable
+missing_summary <- claims |>
+  summarise(across(everything(), ~ sum(is.na(.x)))) |>
+  pivot_longer(
+    cols = everything(),
+    names_to = "variable",
+    values_to = "missing_count"
+  ) |>
+  mutate(missing_percent = 100 * missing_count / nrow(claims)) |>
+  filter(missing_count > 0) |>
+  arrange(desc(missing_count))
+
+missing_summary
+```
+
+```{r}
+#| label: missingness-and-fraud
+
+# Inspect whether the fraud proportion differs by missingness status.
+# This is a separate summary; claims remains one row per claim.
+missingness_by_fraud <- claims |>
+  select(
+    fraud_reported,
+    collision_type_missing,
+    property_damage_missing,
+    police_report_available_missing
+  ) |>
+  pivot_longer(
+    cols = -fraud_reported,
+    names_to = "missingness_indicator",
+    values_to = "is_missing"
+  ) |>
+  group_by(missingness_indicator, is_missing) |>
+  summarise(
+    claim_count = n(),
+    labeled_claim_count = sum(!is.na(fraud_reported)),
+    fraud_count = sum(fraud_reported == "Y", na.rm = TRUE),
+    fraud_proportion = if_else(
+      labeled_claim_count > 0,
+      fraud_count / labeled_claim_count,
+      NA_real_
+    ),
+    .groups = "drop"
+  )
+
+missingness_by_fraud
+```

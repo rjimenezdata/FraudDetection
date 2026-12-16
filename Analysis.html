@@ -21,6 +21,41 @@ ul.task-list li input[type="checkbox"] {
   margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
   vertical-align: middle;
 }
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
 </style>
 
 
@@ -71,13 +106,407 @@ ul.task-list li input[type="checkbox"] {
 </header>
 
 
-<section id="introduction" class="level2">
-<h2 class="anchored" data-anchor-id="introduction">Introduction</h2>
-<p>Insurance companies must make decisions about claims with limited time and resources. Identifying potentially fraudulent claims is one part of that process, but reviewing a claim also involves tradeoffs: overlooking fraud can lead to unnecessary payments, while flagging a legitimate claim can create additional work for the insurer and delays for the policyholder. Data analysis offers a way to examine patterns in past claims and assess how those patterns might help inform the review process.</p>
-<p>My interest in this project comes from my background in statistics and my interest in applying quantitative methods to insurance problems. Through my graduate studies in statistics, I developed an appreciation for using data to investigate relationships, evaluate uncertainty, and communicate findings. This project gives me an opportunity to apply those skills to a practical insurance question while exploring how statistical analysis and predictive modeling can support decisions.</p>
-<p>This analysis uses the <em>insurance_claims</em> dataset published by Abdelrahim Aqqad on Mendeley Data. The dataset contains 1,000 claim records, with variables describing policyholders, insurance policies, incidents, vehicles, and claim amounts. Each record also includes a binary <code>fraud_reported</code> variable indicating whether the claim was labeled fraudulent. The dataset contains claims rather than a complete inventory of policies, so this analysis focuses on patterns <strong>among reported claims</strong> and cannot estimate fraud rates per policy or policy-year. <a href="https://data.mendeley.com/datasets/992mh7dk9y/2?utm_source=chatgpt.com">Mendeley Data</a></p>
-<p>The project has two objectives. First, it explores how claim and policyholder characteristics differ between claims with and without a fraud label. Second, it evaluates whether those characteristics can be used to predict fraud labels for claims not used to develop the model. The goal is to consider how a model might help prioritize claims for further review, while recognizing that an association or prediction alone does not establish that a claim is fraudulent.</p>
-<p><strong>Data source:</strong> Aqqad, Abdelrahim. (2023). <em>insurance_claims</em> (Version 2). Mendeley Data. <a href="https://doi.org/10.17632/992mh7dk9y.2">https://doi.org/10.17632/992mh7dk9y.2</a>. Licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <a href="https://data.mendeley.com/datasets/992mh7dk9y/2?utm_source=chatgpt.com">Mendeley Data</a></p>
+<section id="importing-and-inspecting-the-data" class="level2">
+<h2 class="anchored" data-anchor-id="importing-and-inspecting-the-data">Importing and inspecting the data</h2>
+<p>Analysis begins with package loading. Tidyverse includes a wide variety of quality-of-life packages including but not limited to dplyr for tidy data manipulation and forcats for handling categorical variables. Arrow is preferred for large data sets, as it allows for parallelization of data loading. In this case there are only 1000 rows so performance should not see a massive improvement.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(tidyverse)</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(tidymodels)</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(arrow)</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(here)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>claims_raw <span class="ot">&lt;-</span> arrow<span class="sc">::</span><span class="fu">read_csv_arrow</span>(</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">file =</span> here<span class="sc">::</span><span class="fu">here</span>(<span class="st">"insurance_claims.csv"</span>),</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">na =</span> <span class="fu">c</span>(<span class="st">""</span>, <span class="st">"?"</span>),</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">read_options =</span> arrow<span class="sc">::</span><span class="fu">csv_read_options</span>(<span class="at">use_threads =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Review the imported data before making changes</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="fu">glimpse</span>(claims_raw)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Rows: 1,000
+Columns: 40
+$ months_as_customer          &lt;int&gt; 328, 228, 134, 256, 228, 256, 137, 165, 27…
+$ age                         &lt;int&gt; 48, 42, 29, 41, 44, 39, 34, 37, 33, 42, 42…
+$ policy_number               &lt;int&gt; 521585, 342868, 687698, 227811, 367455, 10…
+$ policy_bind_date            &lt;date&gt; 2014-10-17, 2006-06-27, 2000-09-06, 1990-…
+$ policy_state                &lt;chr&gt; "OH", "IN", "OH", "IL", "IL", "OH", "IN", …
+$ policy_csl                  &lt;chr&gt; "250/500", "250/500", "100/300", "250/500"…
+$ policy_deductable           &lt;int&gt; 1000, 2000, 2000, 2000, 1000, 1000, 1000, …
+$ policy_annual_premium       &lt;dbl&gt; 1406.91, 1197.22, 1413.14, 1415.74, 1583.9…
+$ umbrella_limit              &lt;int&gt; 0, 5000000, 5000000, 6000000, 6000000, 0, …
+$ insured_zip                 &lt;int&gt; 466132, 468176, 430632, 608117, 610706, 47…
+$ insured_sex                 &lt;chr&gt; "MALE", "MALE", "FEMALE", "FEMALE", "MALE"…
+$ insured_education_level     &lt;chr&gt; "MD", "MD", "PhD", "PhD", "Associate", "Ph…
+$ insured_occupation          &lt;chr&gt; "craft-repair", "machine-op-inspct", "sale…
+$ insured_hobbies             &lt;chr&gt; "sleeping", "reading", "board-games", "boa…
+$ insured_relationship        &lt;chr&gt; "husband", "other-relative", "own-child", …
+$ `capital-gains`             &lt;int&gt; 53300, 0, 35100, 48900, 66000, 0, 0, 0, 0,…
+$ `capital-loss`              &lt;int&gt; 0, 0, 0, -62400, -46000, 0, -77000, 0, 0, …
+$ incident_date               &lt;date&gt; 2015-01-25, 2015-01-21, 2015-02-22, 2015-…
+$ incident_type               &lt;chr&gt; "Single Vehicle Collision", "Vehicle Theft…
+$ collision_type              &lt;chr&gt; "Side Collision", NA, "Rear Collision", "F…
+$ incident_severity           &lt;chr&gt; "Major Damage", "Minor Damage", "Minor Dam…
+$ authorities_contacted       &lt;chr&gt; "Police", "Police", "Police", "Police", "N…
+$ incident_state              &lt;chr&gt; "SC", "VA", "NY", "OH", "NY", "SC", "NY", …
+$ incident_city               &lt;chr&gt; "Columbus", "Riverwood", "Columbus", "Arli…
+$ incident_location           &lt;chr&gt; "9935 4th Drive", "6608 MLK Hwy", "7121 Fr…
+$ incident_hour_of_the_day    &lt;int&gt; 5, 8, 7, 5, 20, 19, 0, 23, 21, 14, 22, 21,…
+$ number_of_vehicles_involved &lt;int&gt; 1, 1, 3, 1, 1, 3, 3, 3, 1, 1, 1, 3, 1, 1, …
+$ property_damage             &lt;chr&gt; "YES", NA, "NO", NA, "NO", "NO", NA, NA, "…
+$ bodily_injuries             &lt;int&gt; 1, 0, 2, 1, 0, 0, 0, 2, 1, 2, 2, 1, 1, 1, …
+$ witnesses                   &lt;int&gt; 2, 0, 3, 2, 1, 2, 0, 2, 1, 1, 2, 2, 0, 1, …
+$ police_report_available     &lt;chr&gt; "YES", NA, "NO", "NO", "NO", "NO", NA, "YE…
+$ total_claim_amount          &lt;int&gt; 71610, 5070, 34650, 63400, 6500, 64100, 78…
+$ injury_claim                &lt;int&gt; 6510, 780, 7700, 6340, 1300, 6410, 21450, …
+$ property_claim              &lt;int&gt; 13020, 780, 3850, 6340, 650, 6410, 7150, 9…
+$ vehicle_claim               &lt;int&gt; 52080, 3510, 23100, 50720, 4550, 51280, 50…
+$ auto_make                   &lt;chr&gt; "Saab", "Mercedes", "Dodge", "Chevrolet", …
+$ auto_model                  &lt;chr&gt; "92x", "E400", "RAM", "Tahoe", "RSX", "95"…
+$ auto_year                   &lt;int&gt; 2004, 2007, 2007, 2014, 2009, 2003, 2012, …
+$ fraud_reported              &lt;chr&gt; "Y", "Y", "N", "Y", "N", "Y", "N", "N", "N…
+$ `_c39`                      &lt;???&gt; NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA…</code></pre>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>claims <span class="ot">&lt;-</span> claims_raw <span class="sc">|&gt;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Remove the empty column using its original name</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(<span class="sc">-</span><span class="st">`</span><span class="at">_c39</span><span class="st">`</span>) <span class="sc">|&gt;</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Replace punctuation in variable names with underscores</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">rename_with</span>(<span class="sc">~</span> <span class="fu">str_replace_all</span>(.x, <span class="st">"[^[:alnum:]_]+"</span>, <span class="st">"_"</span>)) <span class="sc">|&gt;</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Correct the existing spelling of deductible</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">rename</span>(<span class="at">policy_deductible =</span> policy_deductable)</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a><span class="fu">glimpse</span>(claims)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Rows: 1,000
+Columns: 39
+$ months_as_customer          &lt;int&gt; 328, 228, 134, 256, 228, 256, 137, 165, 27…
+$ age                         &lt;int&gt; 48, 42, 29, 41, 44, 39, 34, 37, 33, 42, 42…
+$ policy_number               &lt;int&gt; 521585, 342868, 687698, 227811, 367455, 10…
+$ policy_bind_date            &lt;date&gt; 2014-10-17, 2006-06-27, 2000-09-06, 1990-…
+$ policy_state                &lt;chr&gt; "OH", "IN", "OH", "IL", "IL", "OH", "IN", …
+$ policy_csl                  &lt;chr&gt; "250/500", "250/500", "100/300", "250/500"…
+$ policy_deductible           &lt;int&gt; 1000, 2000, 2000, 2000, 1000, 1000, 1000, …
+$ policy_annual_premium       &lt;dbl&gt; 1406.91, 1197.22, 1413.14, 1415.74, 1583.9…
+$ umbrella_limit              &lt;int&gt; 0, 5000000, 5000000, 6000000, 6000000, 0, …
+$ insured_zip                 &lt;int&gt; 466132, 468176, 430632, 608117, 610706, 47…
+$ insured_sex                 &lt;chr&gt; "MALE", "MALE", "FEMALE", "FEMALE", "MALE"…
+$ insured_education_level     &lt;chr&gt; "MD", "MD", "PhD", "PhD", "Associate", "Ph…
+$ insured_occupation          &lt;chr&gt; "craft-repair", "machine-op-inspct", "sale…
+$ insured_hobbies             &lt;chr&gt; "sleeping", "reading", "board-games", "boa…
+$ insured_relationship        &lt;chr&gt; "husband", "other-relative", "own-child", …
+$ capital_gains               &lt;int&gt; 53300, 0, 35100, 48900, 66000, 0, 0, 0, 0,…
+$ capital_loss                &lt;int&gt; 0, 0, 0, -62400, -46000, 0, -77000, 0, 0, …
+$ incident_date               &lt;date&gt; 2015-01-25, 2015-01-21, 2015-02-22, 2015-…
+$ incident_type               &lt;chr&gt; "Single Vehicle Collision", "Vehicle Theft…
+$ collision_type              &lt;chr&gt; "Side Collision", NA, "Rear Collision", "F…
+$ incident_severity           &lt;chr&gt; "Major Damage", "Minor Damage", "Minor Dam…
+$ authorities_contacted       &lt;chr&gt; "Police", "Police", "Police", "Police", "N…
+$ incident_state              &lt;chr&gt; "SC", "VA", "NY", "OH", "NY", "SC", "NY", …
+$ incident_city               &lt;chr&gt; "Columbus", "Riverwood", "Columbus", "Arli…
+$ incident_location           &lt;chr&gt; "9935 4th Drive", "6608 MLK Hwy", "7121 Fr…
+$ incident_hour_of_the_day    &lt;int&gt; 5, 8, 7, 5, 20, 19, 0, 23, 21, 14, 22, 21,…
+$ number_of_vehicles_involved &lt;int&gt; 1, 1, 3, 1, 1, 3, 3, 3, 1, 1, 1, 3, 1, 1, …
+$ property_damage             &lt;chr&gt; "YES", NA, "NO", NA, "NO", "NO", NA, NA, "…
+$ bodily_injuries             &lt;int&gt; 1, 0, 2, 1, 0, 0, 0, 2, 1, 2, 2, 1, 1, 1, …
+$ witnesses                   &lt;int&gt; 2, 0, 3, 2, 1, 2, 0, 2, 1, 1, 2, 2, 0, 1, …
+$ police_report_available     &lt;chr&gt; "YES", NA, "NO", "NO", "NO", "NO", NA, "YE…
+$ total_claim_amount          &lt;int&gt; 71610, 5070, 34650, 63400, 6500, 64100, 78…
+$ injury_claim                &lt;int&gt; 6510, 780, 7700, 6340, 1300, 6410, 21450, …
+$ property_claim              &lt;int&gt; 13020, 780, 3850, 6340, 650, 6410, 7150, 9…
+$ vehicle_claim               &lt;int&gt; 52080, 3510, 23100, 50720, 4550, 51280, 50…
+$ auto_make                   &lt;chr&gt; "Saab", "Mercedes", "Dodge", "Chevrolet", …
+$ auto_model                  &lt;chr&gt; "92x", "E400", "RAM", "Tahoe", "RSX", "95"…
+$ auto_year                   &lt;int&gt; 2004, 2007, 2007, 2014, 2009, 2003, 2012, …
+$ fraud_reported              &lt;chr&gt; "Y", "Y", "N", "Y", "N", "Y", "N", "N", "N…</code></pre>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Number of claims and variables</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="fu">tibble</span>(</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">claims =</span> <span class="fu">nrow</span>(claims),</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">variables =</span> <span class="fu">ncol</span>(claims)</span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 1 × 1
+  claims
+   &lt;int&gt;
+1   1000</code></pre>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Count missing observations in each variable</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>missing_summary <span class="ot">&lt;-</span> claims <span class="sc">|&gt;</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="fu">across</span>(<span class="fu">everything</span>(), <span class="sc">~</span> <span class="fu">sum</span>(<span class="fu">is.na</span>(.x)))) <span class="sc">|&gt;</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pivot_longer</span>(</span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">cols =</span> <span class="fu">everything</span>(),</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">names_to =</span> <span class="st">"variable"</span>,</span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">values_to =</span> <span class="st">"missing_count"</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">missing_percent =</span> <span class="dv">100</span> <span class="sc">*</span> missing_count <span class="sc">/</span> <span class="fu">nrow</span>(claims)) <span class="sc">|&gt;</span></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(<span class="fu">desc</span>(missing_count))</span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>missing_summary</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 39 × 3
+   variable                missing_count missing_percent
+   &lt;chr&gt;                           &lt;int&gt;           &lt;dbl&gt;
+ 1 property_damage                   360            36  
+ 2 police_report_available           343            34.3
+ 3 collision_type                    178            17.8
+ 4 months_as_customer                  0             0  
+ 5 age                                 0             0  
+ 6 policy_number                       0             0  
+ 7 policy_bind_date                    0             0  
+ 8 policy_state                        0             0  
+ 9 policy_csl                          0             0  
+10 policy_deductible                   0             0  
+# ℹ 29 more rows</code></pre>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Distribution of the fraud indicator, including any missing values</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>claims <span class="sc">|&gt;</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">count</span>(fraud_reported, <span class="at">name =</span> <span class="st">"claim_count"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">percent =</span> <span class="dv">100</span> <span class="sc">*</span> claim_count <span class="sc">/</span> <span class="fu">sum</span>(claim_count))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 2 × 3
+  fraud_reported claim_count percent
+  &lt;chr&gt;                &lt;int&gt;   &lt;dbl&gt;
+1 N                      753    75.3
+2 Y                      247    24.7</code></pre>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Basic summaries of all numeric variables</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>claims <span class="sc">|&gt;</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(<span class="fu">where</span>(is.numeric)) <span class="sc">|&gt;</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summary</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code> months_as_customer      age        policy_number    policy_deductible
+ Min.   :  0.0      Min.   :19.00   Min.   :100804   Min.   : 500     
+ 1st Qu.:115.8      1st Qu.:32.00   1st Qu.:335980   1st Qu.: 500     
+ Median :199.5      Median :38.00   Median :533135   Median :1000     
+ Mean   :204.0      Mean   :38.95   Mean   :546239   Mean   :1136     
+ 3rd Qu.:276.2      3rd Qu.:44.00   3rd Qu.:759100   3rd Qu.:2000     
+ Max.   :479.0      Max.   :64.00   Max.   :999435   Max.   :2000     
+ policy_annual_premium umbrella_limit      insured_zip     capital_gains   
+ Min.   : 433.3        Min.   :-1000000   Min.   :430104   Min.   :     0  
+ 1st Qu.:1089.6        1st Qu.:       0   1st Qu.:448404   1st Qu.:     0  
+ Median :1257.2        Median :       0   Median :466446   Median :     0  
+ Mean   :1256.4        Mean   : 1101000   Mean   :501214   Mean   : 25126  
+ 3rd Qu.:1415.7        3rd Qu.:       0   3rd Qu.:603251   3rd Qu.: 51025  
+ Max.   :2047.6        Max.   :10000000   Max.   :620962   Max.   :100500  
+  capital_loss     incident_hour_of_the_day number_of_vehicles_involved
+ Min.   :-111100   Min.   : 0.00            Min.   :1.000              
+ 1st Qu.: -51500   1st Qu.: 6.00            1st Qu.:1.000              
+ Median : -23250   Median :12.00            Median :1.000              
+ Mean   : -26794   Mean   :11.64            Mean   :1.839              
+ 3rd Qu.:      0   3rd Qu.:17.00            3rd Qu.:3.000              
+ Max.   :      0   Max.   :23.00            Max.   :4.000              
+ bodily_injuries   witnesses     total_claim_amount  injury_claim  
+ Min.   :0.000   Min.   :0.000   Min.   :   100     Min.   :    0  
+ 1st Qu.:0.000   1st Qu.:1.000   1st Qu.: 41812     1st Qu.: 4295  
+ Median :1.000   Median :1.000   Median : 58055     Median : 6775  
+ Mean   :0.992   Mean   :1.487   Mean   : 52762     Mean   : 7433  
+ 3rd Qu.:2.000   3rd Qu.:2.000   3rd Qu.: 70592     3rd Qu.:11305  
+ Max.   :2.000   Max.   :3.000   Max.   :114920     Max.   :21450  
+ property_claim  vehicle_claim     auto_year   
+ Min.   :    0   Min.   :   70   Min.   :1995  
+ 1st Qu.: 4445   1st Qu.:30292   1st Qu.:2000  
+ Median : 6750   Median :42100   Median :2005  
+ Mean   : 7400   Mean   :37929   Mean   :2005  
+ 3rd Qu.:10885   3rd Qu.:50822   3rd Qu.:2010  
+ Max.   :23670   Max.   :79560   Max.   :2015  </code></pre>
+</div>
+</div>
+</section>
+<section id="variable-types-and-missing-values" class="level2">
+<h2 class="anchored" data-anchor-id="variable-types-and-missing-values">Variable types and missing values</h2>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Summarize the type and number of distinct values for each variable</span></span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>variable_types <span class="ot">&lt;-</span> <span class="fu">tibble</span>(</span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">variable =</span> <span class="fu">names</span>(claims),</span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">type =</span> <span class="fu">map_chr</span>(claims, <span class="sc">~</span> <span class="fu">paste</span>(<span class="fu">class</span>(.x), <span class="at">collapse =</span> <span class="st">", "</span>)),</span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">distinct_values =</span> <span class="fu">map_int</span>(claims, <span class="sc">~</span> <span class="fu">n_distinct</span>(.x, <span class="at">na.rm =</span> <span class="cn">TRUE</span>)),</span>
+<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">missing_values =</span> <span class="fu">map_int</span>(claims, <span class="sc">~</span> <span class="fu">sum</span>(<span class="fu">is.na</span>(.x)))</span>
+<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a>variable_types</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 39 × 4
+   variable              type      distinct_values missing_values
+   &lt;chr&gt;                 &lt;chr&gt;               &lt;int&gt;          &lt;int&gt;
+ 1 months_as_customer    integer               391              0
+ 2 age                   integer                46              0
+ 3 policy_number         integer              1000              0
+ 4 policy_bind_date      Date                  951              0
+ 5 policy_state          character               3              0
+ 6 policy_csl            character               3              0
+ 7 policy_deductible     integer                 3              0
+ 8 policy_annual_premium numeric               991              0
+ 9 umbrella_limit        integer                11              0
+10 insured_zip           integer               995              0
+# ℹ 29 more rows</code></pre>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb16"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a>claims <span class="ot">&lt;-</span> claims <span class="sc">|&gt;</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(</span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Convert dates if they were imported as character values.</span></span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>    <span class="co"># as.Date() also works if Arrow already imported them as dates.</span></span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">policy_bind_date =</span> <span class="fu">as.Date</span>(policy_bind_date),</span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">incident_date =</span> <span class="fu">as.Date</span>(incident_date),</span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Explicitly define the two outcome levels.</span></span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a>    <span class="co"># "Y" is first so tidymodels treats fraud as the event by default.</span></span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a>    <span class="at">fraud_reported =</span> <span class="fu">factor</span>(fraud_reported, <span class="at">levels =</span> <span class="fu">c</span>(<span class="st">"Y"</span>, <span class="st">"N"</span>)),</span>
+<span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Preserve missing values while recording where they occur.</span></span>
+<span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a>    <span class="at">collision_type_missing =</span> <span class="fu">is.na</span>(collision_type),</span>
+<span id="cb16-14"><a href="#cb16-14" aria-hidden="true" tabindex="-1"></a>    <span class="at">property_damage_missing =</span> <span class="fu">is.na</span>(property_damage),</span>
+<span id="cb16-15"><a href="#cb16-15" aria-hidden="true" tabindex="-1"></a>    <span class="at">police_report_available_missing =</span> <span class="fu">is.na</span>(police_report_available)</span>
+<span id="cb16-16"><a href="#cb16-16" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb16-17"><a href="#cb16-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-18"><a href="#cb16-18" aria-hidden="true" tabindex="-1"></a><span class="fu">glimpse</span>(claims)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Rows: 1,000
+Columns: 42
+$ months_as_customer              &lt;int&gt; 328, 228, 134, 256, 228, 256, 137, 165…
+$ age                             &lt;int&gt; 48, 42, 29, 41, 44, 39, 34, 37, 33, 42…
+$ policy_number                   &lt;int&gt; 521585, 342868, 687698, 227811, 367455…
+$ policy_bind_date                &lt;date&gt; 2014-10-17, 2006-06-27, 2000-09-06, 1…
+$ policy_state                    &lt;chr&gt; "OH", "IN", "OH", "IL", "IL", "OH", "I…
+$ policy_csl                      &lt;chr&gt; "250/500", "250/500", "100/300", "250/…
+$ policy_deductible               &lt;int&gt; 1000, 2000, 2000, 2000, 1000, 1000, 10…
+$ policy_annual_premium           &lt;dbl&gt; 1406.91, 1197.22, 1413.14, 1415.74, 15…
+$ umbrella_limit                  &lt;int&gt; 0, 5000000, 5000000, 6000000, 6000000,…
+$ insured_zip                     &lt;int&gt; 466132, 468176, 430632, 608117, 610706…
+$ insured_sex                     &lt;chr&gt; "MALE", "MALE", "FEMALE", "FEMALE", "M…
+$ insured_education_level         &lt;chr&gt; "MD", "MD", "PhD", "PhD", "Associate",…
+$ insured_occupation              &lt;chr&gt; "craft-repair", "machine-op-inspct", "…
+$ insured_hobbies                 &lt;chr&gt; "sleeping", "reading", "board-games", …
+$ insured_relationship            &lt;chr&gt; "husband", "other-relative", "own-chil…
+$ capital_gains                   &lt;int&gt; 53300, 0, 35100, 48900, 66000, 0, 0, 0…
+$ capital_loss                    &lt;int&gt; 0, 0, 0, -62400, -46000, 0, -77000, 0,…
+$ incident_date                   &lt;date&gt; 2015-01-25, 2015-01-21, 2015-02-22, 2…
+$ incident_type                   &lt;chr&gt; "Single Vehicle Collision", "Vehicle T…
+$ collision_type                  &lt;chr&gt; "Side Collision", NA, "Rear Collision"…
+$ incident_severity               &lt;chr&gt; "Major Damage", "Minor Damage", "Minor…
+$ authorities_contacted           &lt;chr&gt; "Police", "Police", "Police", "Police"…
+$ incident_state                  &lt;chr&gt; "SC", "VA", "NY", "OH", "NY", "SC", "N…
+$ incident_city                   &lt;chr&gt; "Columbus", "Riverwood", "Columbus", "…
+$ incident_location               &lt;chr&gt; "9935 4th Drive", "6608 MLK Hwy", "712…
+$ incident_hour_of_the_day        &lt;int&gt; 5, 8, 7, 5, 20, 19, 0, 23, 21, 14, 22,…
+$ number_of_vehicles_involved     &lt;int&gt; 1, 1, 3, 1, 1, 3, 3, 3, 1, 1, 1, 3, 1,…
+$ property_damage                 &lt;chr&gt; "YES", NA, "NO", NA, "NO", "NO", NA, N…
+$ bodily_injuries                 &lt;int&gt; 1, 0, 2, 1, 0, 0, 0, 2, 1, 2, 2, 1, 1,…
+$ witnesses                       &lt;int&gt; 2, 0, 3, 2, 1, 2, 0, 2, 1, 1, 2, 2, 0,…
+$ police_report_available         &lt;chr&gt; "YES", NA, "NO", "NO", "NO", "NO", NA,…
+$ total_claim_amount              &lt;int&gt; 71610, 5070, 34650, 63400, 6500, 64100…
+$ injury_claim                    &lt;int&gt; 6510, 780, 7700, 6340, 1300, 6410, 214…
+$ property_claim                  &lt;int&gt; 13020, 780, 3850, 6340, 650, 6410, 715…
+$ vehicle_claim                   &lt;int&gt; 52080, 3510, 23100, 50720, 4550, 51280…
+$ auto_make                       &lt;chr&gt; "Saab", "Mercedes", "Dodge", "Chevrole…
+$ auto_model                      &lt;chr&gt; "92x", "E400", "RAM", "Tahoe", "RSX", …
+$ auto_year                       &lt;int&gt; 2004, 2007, 2007, 2014, 2009, 2003, 20…
+$ fraud_reported                  &lt;fct&gt; Y, Y, N, Y, N, Y, N, N, N, N, N, N, N,…
+$ collision_type_missing          &lt;lgl&gt; FALSE, TRUE, FALSE, FALSE, TRUE, FALSE…
+$ property_damage_missing         &lt;lgl&gt; FALSE, TRUE, FALSE, TRUE, FALSE, FALSE…
+$ police_report_available_missing &lt;lgl&gt; FALSE, TRUE, FALSE, FALSE, FALSE, FALS…</code></pre>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb18"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Check the outcome after conversion</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>claims <span class="sc">|&gt;</span></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">count</span>(fraud_reported, <span class="at">name =</span> <span class="st">"claim_count"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 2 × 2
+  fraud_reported claim_count
+  &lt;fct&gt;                &lt;int&gt;
+1 Y                      247
+2 N                      753</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Check for missing dates</span></span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>claims <span class="sc">|&gt;</span></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(</span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">missing_policy_bind_date =</span> <span class="fu">sum</span>(<span class="fu">is.na</span>(policy_bind_date)),</span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">missing_incident_date =</span> <span class="fu">sum</span>(<span class="fu">is.na</span>(incident_date))</span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a>  )</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 1 × 2
+  missing_policy_bind_date missing_incident_date
+                     &lt;int&gt;                 &lt;int&gt;
+1                        0                     0</code></pre>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb22"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Show the number and percentage of missing values by variable</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a>missing_summary <span class="ot">&lt;-</span> claims <span class="sc">|&gt;</span></span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="fu">across</span>(<span class="fu">everything</span>(), <span class="sc">~</span> <span class="fu">sum</span>(<span class="fu">is.na</span>(.x)))) <span class="sc">|&gt;</span></span>
+<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pivot_longer</span>(</span>
+<span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">cols =</span> <span class="fu">everything</span>(),</span>
+<span id="cb22-6"><a href="#cb22-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">names_to =</span> <span class="st">"variable"</span>,</span>
+<span id="cb22-7"><a href="#cb22-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">values_to =</span> <span class="st">"missing_count"</span></span>
+<span id="cb22-8"><a href="#cb22-8" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb22-9"><a href="#cb22-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">missing_percent =</span> <span class="dv">100</span> <span class="sc">*</span> missing_count <span class="sc">/</span> <span class="fu">nrow</span>(claims)) <span class="sc">|&gt;</span></span>
+<span id="cb22-10"><a href="#cb22-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(missing_count <span class="sc">&gt;</span> <span class="dv">0</span>) <span class="sc">|&gt;</span></span>
+<span id="cb22-11"><a href="#cb22-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(<span class="fu">desc</span>(missing_count))</span>
+<span id="cb22-12"><a href="#cb22-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-13"><a href="#cb22-13" aria-hidden="true" tabindex="-1"></a>missing_summary</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 3 × 3
+  variable                missing_count missing_percent
+  &lt;chr&gt;                           &lt;int&gt;           &lt;dbl&gt;
+1 property_damage                   360            36  
+2 police_report_available           343            34.3
+3 collision_type                    178            17.8</code></pre>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb24"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Inspect whether the fraud proportion differs by missingness status.</span></span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a><span class="co"># This is a separate summary; claims remains one row per claim.</span></span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a>missingness_by_fraud <span class="ot">&lt;-</span> claims <span class="sc">|&gt;</span></span>
+<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(</span>
+<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a>    fraud_reported,</span>
+<span id="cb24-6"><a href="#cb24-6" aria-hidden="true" tabindex="-1"></a>    collision_type_missing,</span>
+<span id="cb24-7"><a href="#cb24-7" aria-hidden="true" tabindex="-1"></a>    property_damage_missing,</span>
+<span id="cb24-8"><a href="#cb24-8" aria-hidden="true" tabindex="-1"></a>    police_report_available_missing</span>
+<span id="cb24-9"><a href="#cb24-9" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb24-10"><a href="#cb24-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pivot_longer</span>(</span>
+<span id="cb24-11"><a href="#cb24-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">cols =</span> <span class="sc">-</span>fraud_reported,</span>
+<span id="cb24-12"><a href="#cb24-12" aria-hidden="true" tabindex="-1"></a>    <span class="at">names_to =</span> <span class="st">"missingness_indicator"</span>,</span>
+<span id="cb24-13"><a href="#cb24-13" aria-hidden="true" tabindex="-1"></a>    <span class="at">values_to =</span> <span class="st">"is_missing"</span></span>
+<span id="cb24-14"><a href="#cb24-14" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb24-15"><a href="#cb24-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(missingness_indicator, is_missing) <span class="sc">|&gt;</span></span>
+<span id="cb24-16"><a href="#cb24-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(</span>
+<span id="cb24-17"><a href="#cb24-17" aria-hidden="true" tabindex="-1"></a>    <span class="at">claim_count =</span> <span class="fu">n</span>(),</span>
+<span id="cb24-18"><a href="#cb24-18" aria-hidden="true" tabindex="-1"></a>    <span class="at">labeled_claim_count =</span> <span class="fu">sum</span>(<span class="sc">!</span><span class="fu">is.na</span>(fraud_reported)),</span>
+<span id="cb24-19"><a href="#cb24-19" aria-hidden="true" tabindex="-1"></a>    <span class="at">fraud_count =</span> <span class="fu">sum</span>(fraud_reported <span class="sc">==</span> <span class="st">"Y"</span>, <span class="at">na.rm =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb24-20"><a href="#cb24-20" aria-hidden="true" tabindex="-1"></a>    <span class="at">fraud_proportion =</span> <span class="fu">if_else</span>(</span>
+<span id="cb24-21"><a href="#cb24-21" aria-hidden="true" tabindex="-1"></a>      labeled_claim_count <span class="sc">&gt;</span> <span class="dv">0</span>,</span>
+<span id="cb24-22"><a href="#cb24-22" aria-hidden="true" tabindex="-1"></a>      fraud_count <span class="sc">/</span> labeled_claim_count,</span>
+<span id="cb24-23"><a href="#cb24-23" aria-hidden="true" tabindex="-1"></a>      <span class="cn">NA_real_</span></span>
+<span id="cb24-24"><a href="#cb24-24" aria-hidden="true" tabindex="-1"></a>    ),</span>
+<span id="cb24-25"><a href="#cb24-25" aria-hidden="true" tabindex="-1"></a>    <span class="at">.groups =</span> <span class="st">"drop"</span></span>
+<span id="cb24-26"><a href="#cb24-26" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb24-27"><a href="#cb24-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-28"><a href="#cb24-28" aria-hidden="true" tabindex="-1"></a>missingness_by_fraud</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 6 × 6
+  missingness_indicator   is_missing claim_count labeled_claim_count fraud_count
+  &lt;chr&gt;                   &lt;lgl&gt;            &lt;int&gt;               &lt;int&gt;       &lt;int&gt;
+1 collision_type_missing  FALSE              822                 822         231
+2 collision_type_missing  TRUE               178                 178          16
+3 police_report_availabl… FALSE              657                 657         158
+4 police_report_availabl… TRUE               343                 343          89
+5 property_damage_missing FALSE              640                 640         144
+6 property_damage_missing TRUE               360                 360         103
+# ℹ 1 more variable: fraud_proportion &lt;dbl&gt;</code></pre>
+</div>
+</div>
 </section>
 
 </main>
